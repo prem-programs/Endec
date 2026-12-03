@@ -54,7 +54,7 @@ function initBurnPill() {
         toggle.classList.toggle('on');
         const isOn = toggle.classList.contains('on');
         if (checkbox) checkbox.checked = isOn;
-        if (label)    label.textContent = isOn ? 'Burn after reading' : 'Keep until expiry';
+        if (label)    label.textContent = isOn ? 'One-time view' : 'Keep until expiry';
         pill.classList.toggle('active', isOn);
     });
 }
@@ -373,7 +373,7 @@ function _populateResultModal(shareLink, cipherText, hasCustomPass, isBurn, expS
     const burnChipText = document.getElementById('burnChipText');
     if (burnChip) {
         burnChip.style.display = 'flex';
-        if (burnChipText) burnChipText.textContent = isBurn ? 'Burns after reading' : 'Active until expiry';
+        if (burnChipText) burnChipText.textContent = isBurn ? 'One-time view' : 'Active until expiry';
     }
 
     if (card)  card.classList.add('result-mode');

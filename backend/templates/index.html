@@ -109,9 +109,9 @@
                         </select>
                     </div>
 
-                    <div class="opt-pill" id="burnPill" title="Toggle self-destruct after reading">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 17a2.5 2.5 0 0 0 2.5-2.5c0-1.4-1-2-1-3.5 0 0 2 1 2 4a3.5 3.5 0 0 1-7 0c0-2.5 2-3 1.5-6C10 6 12 4 12 4s-1 3 1 5c1.5 1.5 2 3 2 5"/></svg>
-                        <span class="opt-label" id="burnLabel">Burn after reading</span>
+                    <div class="opt-pill" id="burnPill" title="Toggle one-time view">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M12 7v10"/><path d="M9.5 9.5 14.5 14.5"/></svg>
+                        <span class="opt-label" id="burnLabel">One-time view</span>
                         <div class="toggle-track on" id="burnToggle"><div class="toggle-dot"></div></div>
                         <input type="checkbox" id="burnToggleCheckbox" checked style="display: none;">
                     </div>
@@ -212,7 +212,7 @@
                 <div class="meta-row" id="metaRow">
                     <span class="meta-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg><span id="expiryChipText">Expires in 1 hour</span></span>
                     <span class="meta-chip" id="pwChip" style="display:none;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span id="pwChipText">Password protected</span></span>
-                    <span class="meta-chip" id="burnChip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 17a2.5 2.5 0 0 0 2.5-2.5c0-1.4-1-2-1-3.5 0 0 2 1 2 4a3.5 3.5 0 0 1-7 0c0-2.5 2-3 1.5-6C10 6 12 4 12 4s-1 3 1 5c1.5 1.5 2 3 2 5"/></svg><span id="burnChipText">Burns after reading</span></span>
+                    <span class="meta-chip" id="burnChip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M12 7v10"/><path d="M9.5 9.5 14.5 14.5"/></svg><span id="burnChipText">One-time view</span></span>
                 </div>
 
                 <button class="new-btn" id="close" type="button">

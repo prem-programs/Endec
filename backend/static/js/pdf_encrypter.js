@@ -50,7 +50,7 @@ async function encryptPdfFile(file, password, expiryHours = 1) {
         pwChip.style.display = 'flex';
         if (pwChipText) pwChipText.textContent = 'PDF password required';
     }
-    if (burnChipText) burnChipText.textContent = 'Burns on download';
+    if (burnChipText) burnChipText.textContent = 'One-time view';
 
     if (card) card.classList.add('result-mode');
     if (modal) modal.classList.add('show');
