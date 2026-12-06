@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Securely encrypt messages and files with Endec.">
     <title>Endec — Encrypt anything. Share a link.</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/favicon.png') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -13,7 +14,7 @@
 <body>
 
 <nav>
-    <div class="logo"><a href="/">Endec</a></div>
+    <div class="logo"><a href="/"><img src="{{ url_for('static', filename='img/favicon.png') }}" alt="Endec" class="logo-img"><span>Endec</span></a></div>
     <div class="nav-links">
         <a class="nav-link active" href="/">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
@@ -120,7 +121,6 @@
 
             <!-- Steganography Image Encrypt Wrap (Active in Image tab) -->
             <div id="stegEncryptWrap" style="display: none;">
-                <!-- Cover Image Card (Top) -->
                 <div class="steg-cover-card" id="stegCoverCard">
                     <div class="steg-cover-left">
                         <div class="steg-cover-icon">
@@ -145,7 +145,6 @@
                 <div class="steg-message-card" id="stegMessageCard">
                     <textarea id="stegMessage" class="steg-textarea" placeholder="Type secret message to bind to this image..."></textarea>
                     <div class="steg-footer-strip">
-                        <span class="steg-footer-left">POINTER LSB · EDEC1 (5B) + UID (12B) + CRC (2B)</span>
                         <span class="steg-footer-right" id="stegBoundBytes">0 B bound</span>
                     </div>
                 </div>
@@ -180,17 +179,23 @@
                         </div>
                         <div class="steg-download-meta">
                             <span class="steg-download-name mono" id="imageDownloadName">encoded_secret.png</span>
-                            <span class="steg-download-badge">Lossless PNG · Secret embedded</span>
+                            <span class="steg-download-badge">Message encoded</span>
                         </div>
                     </div>
-                    <a href="#" download="encoded_secret.png" id="downloadImageBtn" class="steg-dl-action-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                            <polyline points="7 10 12 15 17 10"/>
-                            <line x1="12" y1="15" x2="12" y2="3"/>
-                        </svg>
-                        <span>Download Image</span>
-                    </a>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <select id="imageFormatSelect" aria-label="Download format" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--surface-2, #18181b); color:var(--text, #fff); font-size:13px;">
+                            <option value="png">PNG</option>
+                            <option value="jpg">JPG</option>
+                        </select>
+                        <a href="#" download="encoded_secret.png" id="downloadImageBtn" class="steg-dl-action-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                <polyline points="7 10 12 15 17 10"/>
+                                <line x1="12" y1="15" x2="12" y2="3"/>
+                            </svg>
+                            <span>Download Image</span>
+                        </a>
+                    </div>
                 </div>
 
                 <div class="link-box" id="shareableLinkBox">

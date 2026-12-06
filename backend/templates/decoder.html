@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Securely decrypt your messages with Endec — a modern client-side decryption tool.">
     <title>Decrypt Secret — Endec</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/favicon.png') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -13,7 +14,7 @@
 <body>
 
 <nav>
-    <div class="logo"><a href="/">Endec</a></div>
+    <div class="logo"><a href="/"><img src="{{ url_for('static', filename='img/favicon.png') }}" alt="Endec" class="logo-img"><span>Endec</span></a></div>
     <div class="nav-links">
         <a class="nav-link" href="/">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
