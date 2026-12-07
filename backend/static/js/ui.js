@@ -49,11 +49,11 @@ function formatTimeRemaining(isoDateStr) {
     if (!isoDateStr) return 'Expires soon';
     const diff = new Date(isoDateStr).getTime() - Date.now();
     if (diff <= 0) return 'Expired';
-    const mins  = Math.round(diff / 60_000);
-    if (mins < 60)  return `Expires in ${mins} min${mins === 1 ? '' : 's'}`;
+    const mins = Math.round(diff / 60_000);
+    if (mins < 60) return `Expires in ${mins} min${mins === 1 ? '' : 's'}`;
     const hours = Math.round(mins / 60);
     if (hours < 24) return `Expires in ${hours} hour${hours === 1 ? '' : 's'}`;
-    const days  = Math.round(hours / 24);
+    const days = Math.round(hours / 24);
     return `Expires in ${days} day${days === 1 ? '' : 's'}`;
 }
 
@@ -109,14 +109,14 @@ function displayDecryptedMessage(content) {
         if (match) {
             mimeType = match[1];
             fileName = match[2] ? decodeURIComponent(match[2])
-                                : `decrypted_document.${mimeType.split('/')[1] || 'bin'}`;
+                : `decrypted_document.${mimeType.split('/')[1] || 'bin'}`;
         }
 
         const ICON_MAP = {
-            'image/':           { color: '#10b981', svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#10b981" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>` },
-            'application/pdf':  { color: '#ef4444', svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#ef4444" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>` },
-            'audio/':           { color: '#8b5cf6', svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#8b5cf6" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>` },
-            'video/':           { color: '#f59e0b', svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#f59e0b" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>` },
+            'image/': { color: '#10b981', svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#10b981" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>` },
+            'application/pdf': { color: '#ef4444', svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#ef4444" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>` },
+            'audio/': { color: '#8b5cf6', svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#8b5cf6" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>` },
+            'video/': { color: '#f59e0b', svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#f59e0b" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>` },
         };
 
         const DEFAULT_ICON = { color: '#3b82f6', svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#3b82f6" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>` };
@@ -126,12 +126,23 @@ function displayDecryptedMessage(content) {
             if (mimeType.startsWith(prefix) || mimeType === prefix) { icon = val; break; }
         }
 
+        const isImage = mimeType.startsWith('image/');
+        const viewBtnHtml = isImage ? `
+            <button type="button" id="decryptedViewImageBtn" title="View Image" aria-label="View Image" style="background: transparent; border: none; box-shadow: none; color: inherit; cursor: pointer; padding: 6px; margin-right: 4px; display: inline-flex; align-items: center; justify-content: center;">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+                </svg>
+            </button>
+            <img id="decryptedPhotoViewerImg" src="${fileUrl}" alt="${fileName}" style="display:none;">` : '';
+
         html += `
         <div class="pdf-download-container" style="border-left:4px solid ${icon.color};">
             <span class="pdf-icon">${icon.svg}</span>
+            
             <div class="pdf-info">
                 <span class="pdf-name" style="word-break:break-all">${fileName}</span>
             </div>
+            ${viewBtnHtml}
             <a href="${fileUrl}" download="${fileName}" class="pdf-dl-btn">
                 <span>Download File</span>
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
@@ -152,6 +163,21 @@ function displayDecryptedMessage(content) {
     }
 
     el.innerHTML = html;
+
+    const viewBtn = document.getElementById('decryptedViewImageBtn');
+    const viewerImg = document.getElementById('decryptedPhotoViewerImg');
+    if (viewBtn && viewerImg && typeof Viewer !== 'undefined') {
+        viewBtn.onclick = () => {
+            if (!viewerImg._viewer) {
+                viewerImg._viewer = new Viewer(viewerImg, {
+                    inline: false,
+                    navbar: false,
+                    title: false,
+                });
+            }
+            viewerImg._viewer.show();
+        };
+    }
 }
 
 // ── Modal / result panel ──────────────────────────────────────────────────────
@@ -201,8 +227,8 @@ function bindModalButtons(uid = null) {
 /** Hide the result panel and restore the encrypt form. */
 function _dismissModal() {
     const modal = document.querySelector('.modal_content');
-    const card  = document.getElementById('card');
-    if (card)  card.classList.remove('result-mode');
+    const card = document.getElementById('card');
+    if (card) card.classList.remove('result-mode');
     if (modal) modal.classList.remove('show');
 }
 
@@ -298,7 +324,7 @@ function initNavActiveLink() {
         const href = link.getAttribute('href') || '';
         const isEncrypt = path === '/' && href === '/';
         const isDecrypt = (path.includes('decoder') || path.includes('decrypter'))
-                       && (href.includes('decoder') || href.includes('decrypter'));
+            && (href.includes('decoder') || href.includes('decrypter'));
         link.classList.toggle('active', isEncrypt || isDecrypt);
     });
 }
