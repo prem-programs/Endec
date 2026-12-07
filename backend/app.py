@@ -4,8 +4,10 @@ from backend.models import Encryptedmessage,EncryptedFileRecord
 from datetime import datetime, timezone, timedelta
 from backend.pdf_endec import encrypt_pdf,decrypt_pdf
 from backend.stegano import  encode_message,decode_message
+import io
 import uuid
 import os
+import cv2
 import requests
 
 
@@ -325,6 +327,21 @@ def download_steg_image(uid):
             except OSError:
                 pass
         return jsonify({"error": "The secret in this image has expired or was already destroyed."}), 404
+
+    fmt = (request.args.get("format") or "png").strip().lower()
+    if fmt in ("jpg", "jpeg"):
+        img = cv2.imread(image_path, cv2.IMREAD_COLOR)
+        if img is None:
+            return jsonify({"error": "Could not read encoded image."}), 500
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        if not ok:
+            return jsonify({"error": "Could not convert image to JPG."}), 500
+        return send_file(
+            io.BytesIO(buf.tobytes()),
+            as_attachment=True,
+            download_name=f"encoded_{uid}.jpg",
+            mimetype="image/jpeg"
+        )
 
     return send_file(
         image_path,

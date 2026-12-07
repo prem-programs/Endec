@@ -1,6 +1,13 @@
 import os
 import cv2
 import numpy as np
+from blind_watermark import WaterMark, bw_notes
+
+bw_notes.close()
+
+WM_BITS = 64
+WM_PASSWORD_IMG = 1
+WM_PASSWORD_WM = 1
 
 
 def text_to_bits(message):
@@ -58,48 +65,36 @@ def _load_image(image_input):
 
 def encode_message(image_input, message, output_path="encoded.png"):
     """
-    Embeds a secret UTF-8 message into the least significant bits of an image.
-    Supports in-memory image input or file path.
+    Embeds a numeric secret ID into an image using DWT-DCT-SVD watermarking
+    (blind-watermark) so it survives lossy compression.
     """
-    image = _load_image(image_input)
-    image = image.copy()
+    image = _load_image(image_input).copy()
 
-    # Convert message to bytes, then bits
-    message_bytes = message.encode("utf-8")
+    try:
+        uid = int(str(message).strip())
+    except (ValueError, TypeError) as exc:
+        raise ValueError("Watermark payload must be an integer ID.") from exc
 
-    # Store message length as a 32-bit unsigned integer
-    length_header = len(message_bytes).to_bytes(4, "big")
-    header_bits = np.unpackbits(
-        np.frombuffer(length_header, dtype=np.uint8)
-    )
-    message_bits = text_to_bits(message)
+    if uid < 0 or uid >= (1 << WM_BITS):
+        raise ValueError(f"ID {uid} out of 64-bit range.")
 
-    # Combine header and message
-    payload = np.concatenate((header_bits, message_bits))
+    payload_bytes = uid.to_bytes(WM_BITS // 8, "big")
+    wm_bits = np.unpackbits(np.frombuffer(payload_bytes, dtype=np.uint8))
 
-    # Each image channel stores one bit
-    pixels = image.reshape(-1)
-
-    if len(payload) > len(pixels):
-        max_bytes = max(0, (len(pixels) - 32) // 8)
-        raise ValueError(
-            f"Message too large. Approximate maximum: {max_bytes} bytes."
-        )
-
-    # Replace the least significant bit of each channel
-    pixels[:len(payload)] = (
-        (pixels[:len(payload)] & 254) | payload
-    )
+    bwm = WaterMark(password_img=WM_PASSWORD_IMG, password_wm=WM_PASSWORD_WM)
+    bwm.read_img(img=image)
+    bwm.read_wm(wm_bits, mode="bit")
+    embed_img = bwm.embed()
 
     if output_path:
         out_dir = os.path.dirname(output_path)
         if out_dir:
             os.makedirs(out_dir, exist_ok=True)
-        success = cv2.imwrite(output_path, image)
+        success = cv2.imwrite(output_path, embed_img)
         if not success:
             raise IOError(f"Could not save output image to {output_path}")
 
-    return image
+    return embed_img
 
 
 def encode_message_to_bytes(image_input, message):
@@ -113,40 +108,16 @@ def encode_message_to_bytes(image_input, message):
 
 def decode_message(image_input):
     """
-    Extracts a hidden UTF-8 message from the least significant bits of an image.
+    Extracts the 64-bit integer ID from a watermarked image using blind-watermark.
     """
     image = _load_image(image_input)
-    pixels = image.reshape(-1)
 
-    # Extract the 32-bit length header
-    if len(pixels) < 32:
-        raise ValueError("Image is too small to contain a secret.")
+    bwm = WaterMark(password_img=WM_PASSWORD_IMG, password_wm=WM_PASSWORD_WM)
+    raw_bits = bwm.extract(embed_img=image, wm_shape=WM_BITS, mode="bit")
+    bits = (np.asarray(raw_bits) >= 0.5).astype(np.uint8)
+    uid = int.from_bytes(np.packbits(bits).tobytes(), "big")
 
-    header_bits = pixels[:32] & 1
-    header_bytes = np.packbits(header_bits).tobytes()
-    message_length = int.from_bytes(header_bytes, "big")
+    if uid <= 0:
+        raise ValueError("No valid secret ID found in this image.")
 
-    if message_length <= 0:
-        raise ValueError("No valid secret message found in this image.")
-
-    # Validate the claimed message length
-    required_bits = 32 + message_length * 8
-
-    if required_bits > len(pixels):
-        raise ValueError(
-            "No valid message found, or image was modified."
-        )
-
-    # Extract the message bits
-    message_bits = pixels[32:required_bits] & 1
-
-    # Decode the original UTF-8 message
-    try:
-        message = bits_to_text(message_bits)
-    except UnicodeDecodeError as error:
-        raise ValueError(
-            "Message could not be decoded. "
-            "The image may not contain a valid message."
-        ) from error
-
-    return message
+    return str(uid)

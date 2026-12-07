@@ -153,14 +153,6 @@ async function encryptStegImage() {
             throw new Error(data.error || 'Failed to encode secret into image.');
         }
 
-        // Direct automatic download of the encoded image (no link needed)
-        const dlLink = document.createElement('a');
-        dlLink.href = data.download_url;
-        dlLink.download = data.filename || `encoded_${data.id}.png`;
-        document.body.appendChild(dlLink);
-        dlLink.click();
-        dlLink.remove();
-
         _populateStegResultModal(data);
         bindModalButtons();
     } catch (err) {
@@ -183,21 +175,32 @@ function _populateStegResultModal(data) {
     const imageDownloadBox = document.getElementById('imageDownloadBox');
     const downloadImageBtn = document.getElementById('downloadImageBtn');
     const imageDownloadName = document.getElementById('imageDownloadName');
+    const imageFormatSelect = document.getElementById('imageFormatSelect');
     const shareableLinkBox = document.getElementById('shareableLinkBox');
     const metaRow = document.querySelector('.modal_content .meta-row');
 
     if (titleEl) titleEl.textContent = 'Secret hidden inside image.';
     if (subEl) {
-        subEl.textContent = 'The secret message is embedded inside the image. Share the image with the recipient, who can retrieve the hidden message by uploading it to the Decrypt section.';
+        subEl.textContent = 'The secret message is embedded inside the image. Choose PNG or JPG to download and share with the recipient.';
     }
 
     if (imageDownloadBox && downloadImageBtn) {
         imageDownloadBox.style.display = 'flex';
-        downloadImageBtn.href = data.download_url;
-        downloadImageBtn.download = data.filename || `encoded_${data.id}.png`;
-        if (imageDownloadName) {
-            imageDownloadName.textContent = data.filename || `encoded_${data.id}.png`;
+        const updateDownloadFormat = () => {
+            const fmt = (imageFormatSelect?.value || 'png').toLowerCase();
+            const ext = fmt === 'jpg' ? 'jpg' : 'png';
+            const filename = `encoded_${data.id}.${ext}`;
+            downloadImageBtn.href = `${data.download_url}?format=${ext}`;
+            downloadImageBtn.download = filename;
+            if (imageDownloadName) {
+                imageDownloadName.textContent = filename;
+            }
+        };
+        if (imageFormatSelect) {
+            imageFormatSelect.value = 'png';
+            imageFormatSelect.onchange = updateDownloadFormat;
         }
+        updateDownloadFormat();
     }
 
     // No need of creating link in image section
