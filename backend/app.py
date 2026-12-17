@@ -6,6 +6,7 @@ from backend.pdf_endec import encrypt_pdf,decrypt_pdf
 from backend.stegano import  encode_message,decode_message
 import io
 import uuid
+import secrets
 import os
 import cv2
 import requests
@@ -20,11 +21,13 @@ def _ensure_utc(dt):
     return dt.astimezone(timezone.utc)
 
 def purge_expired():
-    """Purge expired records and ephemeral images from storage."""
+    """Purge expired records, ephemeral images, and uncollected encrypted files from storage."""
     try:
         now = datetime.now(timezone.utc)
         # Handle both PostgreSQL (aware) and SQLite (naive string/timestamp)
         now_naive = now.replace(tzinfo=None)
+
+        # 1. Purge expired secret messages and images
         expired_msgs = db.session.query(Encryptedmessage).filter(
             Encryptedmessage.expires_at.isnot(None),
             (Encryptedmessage.expires_at < now) | (Encryptedmessage.expires_at < now_naive)
@@ -37,6 +40,20 @@ def purge_expired():
                 except OSError:
                     pass
             db.session.delete(msg)
+
+        # 2. Purge expired PDF/file uploads left on disk
+        expired_files = db.session.query(EncryptedFileRecord).filter(
+            EncryptedFileRecord.expires_at.isnot(None),
+            (EncryptedFileRecord.expires_at < now) | (EncryptedFileRecord.expires_at < now_naive)
+        ).all()
+        for rec in expired_files:
+            if rec.disk_path and os.path.exists(rec.disk_path):
+                try:
+                    os.remove(rec.disk_path)
+                except OSError:
+                    pass
+            db.session.delete(rec)
+
         db.session.commit()
     except Exception as e:
         db.session.rollback()
@@ -48,6 +65,11 @@ def add_header(response):
     response.headers['Pragma'] = 'no-cache'
     response.headers['Expires'] = '0'
     return response
+
+@app.errorhandler(500)
+def handle_500(e):
+    import traceback
+    return f"<h3>500 Internal Server Error</h3><pre>{traceback.format_exc()}</pre>", 500
 
 @app.route('/', methods=['GET', 'POST'])
 def index():
@@ -102,7 +124,7 @@ def secret():
         print(f"Error saving secret: {e}")
         return jsonify({"message": "Failed to store secret"}), 500
 
-@app.route('/api/secret/<int:uid>', methods=['GET'])
+@app.route('/api/secret/<string:uid>', methods=['GET'])
 def get_secret(uid):
     now = datetime.now(timezone.utc)
     enc_message = db.session.get(Encryptedmessage, uid)
@@ -138,8 +160,8 @@ def get_secret(uid):
         "expires_at": expires_at.isoformat() if expires_at else None
     })
 
-@app.route('/api/secret/<int:uid>/burn', methods=['POST', 'DELETE'])
-@app.route('/api/del/<int:uid>', methods=['DELETE', 'POST'])
+@app.route('/api/secret/<string:uid>/burn', methods=['POST', 'DELETE'])
+@app.route('/api/del/<string:uid>', methods=['DELETE', 'POST'])
 def cleanup(uid):
     msg_to_delete = db.session.get(Encryptedmessage, uid)
 
@@ -164,9 +186,10 @@ def cleanup(uid):
 # User A uploads -> Server encrypts -> Saves UUID in Postgres -> Returns link
 @app.route('/api/upload-pdf', methods=['POST'])
 def upload_pdf():
+    purge_expired()
     file = request.files.get("file")
     password = request.form.get('password')
-
+    exp_hours = request.form.get('expiry', 1)
 
     if not file or not password:
         return jsonify({"error": "Both a PDF file and a password are required."}), 400
@@ -174,15 +197,25 @@ def upload_pdf():
     if not file.filename.lower().endswith('.pdf'):
         return jsonify({"error": "Provide pdf file only."}), 400
 
+    now = datetime.now(timezone.utc)
     try:
-        file_id = str(uuid.uuid4())
+        exp_hours_float = float(exp_hours)
+    except (TypeError, ValueError):
+        exp_hours_float = 1.0
+
+    expires_at = now + timedelta(hours=exp_hours_float)
+
+    try:
+        file_id = secrets.token_urlsafe(8)
         dest_path = os.path.join(STORAGE_DIR, f"{file_id}.pdf")
         encrypt_pdf(file, dest_path, password)
 
         record = EncryptedFileRecord(
             id=file_id,
             original_filename=file.filename,
-            disk_path=dest_path
+            disk_path=dest_path,
+            created_at=now,
+            expires_at=expires_at
         )
         db.session.add(record)
         db.session.commit()
@@ -302,7 +335,7 @@ def ste_image():
         "success": True,
         "id": uid,
         "download_url": download_url,
-        "filename": f"encoded_{uid}.png",
+        "filename": "endec_secret.png",
         "result": {
             "id": uid,
             "has_password": emsg.has_password,
@@ -313,7 +346,7 @@ def ste_image():
 
 
 # Download encoded image
-@app.route("/api/steg/download/<int:uid>", methods=['GET'])
+@app.route("/api/steg/download/<string:uid>", methods=['GET'])
 def download_steg_image(uid):
     image_path = os.path.join(STORAGE_DIR, f"encoded_{uid}.png")
     if not os.path.exists(image_path):
@@ -346,7 +379,7 @@ def download_steg_image(uid):
     return send_file(
         image_path,
         as_attachment=True,
-        download_name=f"encoded_{uid}.png",
+        download_name="endec_secret.png",
         mimetype="image/png"
     )
 
@@ -366,7 +399,7 @@ def ste_message():
         return jsonify({"error": f"Failed to extract secret from image: {e}"}), 400
 
     try:
-        uid = int(str(decoded_payload).strip())
+        uid = str(decoded_payload).strip()
     except (ValueError, TypeError):
         return jsonify({"error": "No valid Endec secret UID found in this image."}), 400
 

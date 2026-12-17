@@ -13,9 +13,15 @@ class Base(DeclarativeBase):
     pass
 
 db = SQLAlchemy(model_class=Base)
-app = Flask(__name__)
 
-# PostgreSQL Connection String Handling (Supports Railway, Heroku, Render, or local SQLite)
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+app = Flask(
+    __name__,
+    template_folder=os.path.join(BASE_DIR, "templates"),
+    static_folder=os.path.join(BASE_DIR, "static"),
+)
+
+# PostgreSQL Connection String Handling (Supports Railway, Heroku, Render, Vercel Postgres, Neon, or local SQLite)
 db_url = (
     os.getenv("DATABASE_URL")
     or os.getenv("DATABASE_PRIVATE_URL")
@@ -40,7 +46,6 @@ if not db_url:
     if db_user and db_pass and db_host and db_name:
         db_url = f"postgresql://{db_user}:{db_pass}@{db_host}/{db_name}"
     else:
-        # Fallback to SQLite so app never crashes if PostgreSQL is not yet linked in Railway
         db_url = "sqlite:///encrypter.db"
 
 if db_url.startswith("postgres://"):
@@ -51,6 +56,7 @@ app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 app.config['TEMPLATES_AUTO_RELOAD'] = True
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0
 
+# Storage directory for ephemeral images and files
 STORAGE_DIR = os.path.join(os.getcwd(), "ephemeral_storage")
 os.makedirs(STORAGE_DIR, exist_ok=True)
 

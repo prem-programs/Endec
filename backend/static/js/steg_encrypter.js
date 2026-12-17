@@ -139,7 +139,7 @@ async function encryptStegImage() {
         const formData = new FormData();
         formData.append('image', carrierFile);
         formData.append('message', message);
-        formData.append('expiry', '720'); // 30 days
+        formData.append('expiry', '24');
         formData.append('burn', 'false');
         formData.append('has_password', 'false');
 
@@ -147,11 +147,12 @@ async function encryptStegImage() {
             method: 'POST',
             body: formData
         });
-
-        const data = await res.json();
-        if (!res.ok || !data.success) {
-            throw new Error(data.error || 'Failed to encode secret into image.');
+        
+        if (!res.ok) {
+            const errorText = await res.text();
+            throw new Error(`Server returned status ${res.status}: ${errorText.substring(0, 100)}`);
         }
+        const data = await res.json();
 
         _populateStegResultModal(data);
         bindModalButtons();

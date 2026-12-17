@@ -57,7 +57,7 @@ function _showResult(uid, burned, expiresAt) {
     const expiryText  = document.getElementById('resultExpiryBadgeText');
 
     if (burned) {
-        if (sub)         sub.textContent = 'This secret has been burned from the server and cannot be viewed again.';
+        if (sub)         sub.textContent = 'This one-time secret has been viewed and cannot be viewed again.';
         if (burnBadge)   burnBadge.style.display   = 'flex';
         if (expiryBadge) expiryBadge.style.display = 'none';
     } else {
@@ -138,7 +138,7 @@ function _initRevealPrompt(uid, cipherText, rawHash, burnAfterReading, expiresAt
     revealBtn.onclick = async () => {
         const origHtml = revealBtn.innerHTML;
         revealBtn.disabled = true;
-        revealBtn.innerHTML = '<span class="spinner-ring" style="width:16px;height:16px;margin:0;border-width:2px;display:inline-block;vertical-align:middle;margin-right:8px;"></span> Unlocking & burning…';
+        revealBtn.innerHTML = '<span class="spinner-ring" style="width:16px;height:16px;margin:0;border-width:2px;display:inline-block;vertical-align:middle;margin-right:8px;"></span> Opening one-time view…';
 
         const pass = _decodeHash(rawHash);
         try {
@@ -186,7 +186,7 @@ function _showUnavailable(status, errorMsg) {
         if (subEl)   subEl.textContent   = 'This secret reached its expiration time and was permanently deleted.';
     } else {
         if (titleEl) titleEl.textContent = 'Secret Unavailable';
-        if (subEl)   subEl.textContent   = errorMsg || 'This secret does not exist or was already burned after being read.';
+        if (subEl)   subEl.textContent   = errorMsg || 'This secret does not exist or was already viewed once.';
     }
 }
 
