@@ -1,6 +1,8 @@
 import os
 import io
+import base64
 import numpy as np
+from PIL import Image
 from blind_watermark import WaterMark, bw_notes
 
 bw_notes.close()
@@ -65,15 +67,21 @@ def encode_message(image_input, message, output_path="encoded.png"):
     """
     image = _load_image(image_input).copy()
 
+    msg = str(message).strip()
     try:
-        uid = int(str(message).strip())
-    except (ValueError, TypeError) as exc:
-        raise ValueError("Watermark payload must be an integer ID.") from exc
+        uid = int(msg)
+        if uid < 0 or uid >= (1 << WM_BITS):
+            raise ValueError(f"ID {uid} out of 64-bit range.")
+        payload_bytes = uid.to_bytes(WM_BITS // 8, "big")
+    except ValueError:
+        try:
+            padded = msg + "=" * (-len(msg) % 4)
+            payload_bytes = base64.urlsafe_b64decode(padded.encode("ascii"))
+        except Exception as exc:
+            raise ValueError("Watermark payload must be an integer ID or 8-byte URL-safe token.") from exc
+        if len(payload_bytes) != WM_BITS // 8:
+            raise ValueError("Watermark payload must be an integer ID or 8-byte URL-safe token.")
 
-    if uid < 0 or uid >= (1 << WM_BITS):
-        raise ValueError(f"ID {uid} out of 64-bit range.")
-
-    payload_bytes = uid.to_bytes(WM_BITS // 8, "big")
     wm_bits = np.unpackbits(np.frombuffer(payload_bytes, dtype=np.uint8))
 
     bwm = WaterMark(password_img=WM_PASSWORD_IMG, password_wm=WM_PASSWORD_WM)
@@ -85,9 +93,7 @@ def encode_message(image_input, message, output_path="encoded.png"):
         out_dir = os.path.dirname(output_path)
         if out_dir:
             os.makedirs(out_dir, exist_ok=True)
-        success = cv2.imwrite(output_path, embed_img)
-        if not success:
-            raise IOError(f"Could not save output image to {output_path}")
+        Image.fromarray(np.clip(embed_img, 0, 255).astype(np.uint8)).save(output_path)
 
     return embed_img
 
@@ -110,9 +116,11 @@ def decode_message(image_input):
     bwm = WaterMark(password_img=WM_PASSWORD_IMG, password_wm=WM_PASSWORD_WM)
     raw_bits = bwm.extract(embed_img=image, wm_shape=WM_BITS, mode="bit")
     bits = (np.asarray(raw_bits) >= 0.5).astype(np.uint8)
-    uid = int.from_bytes(np.packbits(bits).tobytes(), "big")
+    payload_bytes = np.packbits(bits).tobytes()
 
-    if uid <= 0:
+    if int.from_bytes(payload_bytes, "big") <= 0:
         raise ValueError("No valid secret ID found in this image.")
+
+    return base64.urlsafe_b64encode(payload_bytes).rstrip(b"=").decode("ascii")
 
     return str(uid)
