@@ -8,7 +8,6 @@ import uuid
 import secrets
 import os
 import cv2
-import requests
 
 
 def _ensure_utc(dt):
