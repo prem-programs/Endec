@@ -69,6 +69,7 @@ function displayDecryptedMessage(content) {
     if (!el) return;
 
     let fileUrl = null;
+    let fileName = 'decrypted_file';
     let textMessage = null;
 
     if (typeof content === 'string' && content.trim().startsWith('{') && content.trim().endsWith('}')) {
@@ -104,7 +105,6 @@ function displayDecryptedMessage(content) {
     // Up: File download box
     if (fileUrl) {
         let mimeType = 'application/octet-stream';
-        let fileName = 'decrypted_file';
         const match = fileUrl.match(/^data:([^;]+)(?:;name=([^;]+))?;base64,/);
         if (match) {
             mimeType = match[1];
@@ -126,24 +126,37 @@ function displayDecryptedMessage(content) {
             if (mimeType.startsWith(prefix) || mimeType === prefix) { icon = val; break; }
         }
 
+        const safeFileName = escapeHtml(fileName);
         const isImage = mimeType.startsWith('image/');
-        const viewBtnHtml = isImage ? `
+        const isPdf = mimeType === 'application/pdf' || fileName.toLowerCase().endsWith('.pdf');
+
+        let viewBtnHtml = '';
+        if (isImage) {
+            viewBtnHtml = `
             <button type="button" id="decryptedViewImageBtn" title="View Image" aria-label="View Image" style="background: transparent; border: none; box-shadow: none; color: inherit; cursor: pointer; padding: 6px; margin-right: 4px; display: inline-flex; align-items: center; justify-content: center;">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
                 </svg>
             </button>
-            <img id="decryptedPhotoViewerImg" src="${fileUrl}" alt="${fileName}" style="display:none;">` : '';
+            <img id="decryptedPhotoViewerImg" src="${fileUrl}" alt="${safeFileName}" style="display:none;">`;
+        } else if (isPdf) {
+            viewBtnHtml = `
+            <button type="button" id="decryptedViewPdfBtn" title="View PDF" aria-label="View PDF" style="background: transparent; border: none; box-shadow: none; color: inherit; cursor: pointer; padding: 6px; margin-right: 4px; display: inline-flex; align-items: center; justify-content: center;">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+                </svg>
+            </button>`;
+        }
 
         html += `
         <div class="pdf-download-container" style="border-left:4px solid ${icon.color};">
             <span class="pdf-icon">${icon.svg}</span>
             
             <div class="pdf-info">
-                <span class="pdf-name" style="word-break:break-all">${fileName}</span>
+                <span class="pdf-name" style="word-break:break-all">${safeFileName}</span>
             </div>
             ${viewBtnHtml}
-            <a href="${fileUrl}" download="${fileName}" class="pdf-dl-btn">
+            <a href="${fileUrl}" download="${safeFileName}" class="pdf-dl-btn">
                 <span>Download File</span>
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
@@ -178,6 +191,156 @@ function displayDecryptedMessage(content) {
             viewerImg._viewer.show();
         };
     }
+
+    const viewPdfBtn = document.getElementById('decryptedViewPdfBtn');
+    if (viewPdfBtn) {
+        viewPdfBtn.onclick = () => openPdfViewerModal(fileUrl, fileName);
+    }
+}
+
+/**
+ * Open a PDF.js canvas modal to preview a decrypted PDF without leaving the page.
+ * @param {string} fileUrl - Data URL, Blob URL, or HTTP URL of the PDF
+ * @param {string} fileName - Display name for the modal toolbar
+ */
+function openPdfViewerModal(fileUrl, fileName) {
+    if (typeof pdfjsLib === 'undefined') {
+        window.open(fileUrl, '_blank', 'noopener');
+        return;
+    }
+
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    let modal = document.getElementById('pdfViewerModal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'pdfViewerModal';
+        modal.className = 'pdf-viewer-modal';
+        modal.innerHTML = `
+            <div class="pdf-viewer-toolbar">
+                <span class="pdf-viewer-title" id="pdfViewerTitle"></span>
+                <div class="pdf-viewer-controls">
+                    <button type="button" class="pdf-viewer-btn" id="pdfPrevBtn" title="Previous Page">Prev</button>
+                    <span class="pdf-viewer-page-info" id="pdfPageInfo">1 / 1</span>
+                    <button type="button" class="pdf-viewer-btn" id="pdfNextBtn" title="Next Page">Next</button>
+                    <button type="button" class="pdf-viewer-btn" id="pdfZoomOutBtn" title="Zoom Out">-</button>
+                    <span class="pdf-viewer-page-info" id="pdfZoomInfo">125%</span>
+                    <button type="button" class="pdf-viewer-btn" id="pdfZoomInBtn" title="Zoom In">+</button>
+                    <button type="button" class="pdf-viewer-btn" id="pdfCloseBtn" title="Close (Esc)">✕</button>
+                </div>
+            </div>
+            <div class="pdf-viewer-body" id="pdfViewerBody">
+                <div class="pdf-viewer-status" id="pdfViewerStatus">Loading PDF…</div>
+                <canvas id="pdfViewerCanvas" style="display:none;"></canvas>
+            </div>`;
+        document.body.appendChild(modal);
+    }
+
+    const titleEl = document.getElementById('pdfViewerTitle');
+    const prevBtn = document.getElementById('pdfPrevBtn');
+    const nextBtn = document.getElementById('pdfNextBtn');
+    const pageInfoEl = document.getElementById('pdfPageInfo');
+    const zoomOutBtn = document.getElementById('pdfZoomOutBtn');
+    const zoomInBtn = document.getElementById('pdfZoomInBtn');
+    const zoomInfoEl = document.getElementById('pdfZoomInfo');
+    const closeBtn = document.getElementById('pdfCloseBtn');
+    const statusEl = document.getElementById('pdfViewerStatus');
+    const canvas = document.getElementById('pdfViewerCanvas');
+
+    titleEl.textContent = fileName || 'Document.pdf';
+    statusEl.textContent = 'Loading PDF…';
+    statusEl.style.display = 'block';
+    canvas.style.display = 'none';
+    modal.classList.add('open');
+
+    let pdfDoc = null;
+    let currentPage = 1;
+    let scale = 1.25;
+    let renderTask = null;
+
+    const closeModal = () => {
+        modal.classList.remove('open');
+        document.removeEventListener('keydown', onKeyDown);
+        if (pdfDoc) {
+            pdfDoc.destroy();
+            pdfDoc = null;
+        }
+    };
+
+    const onKeyDown = (e) => {
+        if (e.key === 'Escape') closeModal();
+        else if (e.key === 'ArrowLeft' && currentPage > 1) { currentPage--; renderPage(); }
+        else if (e.key === 'ArrowRight' && pdfDoc && currentPage < pdfDoc.numPages) { currentPage++; renderPage(); }
+    };
+
+    closeBtn.onclick = closeModal;
+    modal.onclick = (e) => {
+        if (e.target === modal || e.target.id === 'pdfViewerBody') closeModal();
+    };
+    document.addEventListener('keydown', onKeyDown);
+
+    const renderPage = async () => {
+        if (!pdfDoc) return;
+        if (renderTask) {
+            try { renderTask.cancel(); } catch (_) {}
+        }
+
+        const page = await pdfDoc.getPage(currentPage);
+        const outputScale = window.devicePixelRatio || 1;
+        const viewport = page.getViewport({ scale });
+
+        canvas.width = Math.floor(viewport.width * outputScale);
+        canvas.height = Math.floor(viewport.height * outputScale);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
+
+        const ctx = canvas.getContext('2d');
+        const transform = outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null;
+
+        statusEl.style.display = 'none';
+        canvas.style.display = 'block';
+
+        pageInfoEl.textContent = `${currentPage} / ${pdfDoc.numPages}`;
+        zoomInfoEl.textContent = `${Math.round(scale * 100)}%`;
+        prevBtn.disabled = currentPage <= 1;
+        nextBtn.disabled = currentPage >= pdfDoc.numPages;
+
+        renderTask = page.render({ canvasContext: ctx, viewport, transform });
+        try {
+            await renderTask.promise;
+        } catch (err) {
+            if (err?.name !== 'RenderingCancelledException') {
+                statusEl.textContent = 'Failed to render PDF page.';
+                statusEl.style.display = 'block';
+            }
+        }
+    };
+
+    prevBtn.onclick = () => { if (currentPage > 1) { currentPage--; renderPage(); } };
+    nextBtn.onclick = () => { if (pdfDoc && currentPage < pdfDoc.numPages) { currentPage++; renderPage(); } };
+    zoomOutBtn.onclick = () => { if (scale > 0.5) { scale = Math.max(0.5, +(scale - 0.25).toFixed(2)); renderPage(); } };
+    zoomInBtn.onclick = () => { if (scale < 3.0) { scale = Math.min(3.0, +(scale + 0.25).toFixed(2)); renderPage(); } };
+
+    let docSource = fileUrl;
+    if (fileUrl.startsWith('data:')) {
+        const base64Part = fileUrl.split(',')[1] || '';
+        const binary = atob(base64Part);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        docSource = { data: bytes };
+    }
+
+    pdfjsLib.getDocument(docSource).promise
+        .then(doc => {
+            pdfDoc = doc;
+            renderPage();
+        })
+        .catch(() => {
+            statusEl.textContent = 'Could not load PDF preview. Please use Download File.';
+            statusEl.style.display = 'block';
+            canvas.style.display = 'none';
+        });
 }
 
 // ── Modal / result panel ──────────────────────────────────────────────────────
