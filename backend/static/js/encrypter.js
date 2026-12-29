@@ -259,26 +259,8 @@ function initEncryptButton() {
         const hasCustomPass = Boolean(rawPass);
         const pass = rawPass || generateRandomKey();
 
-        if (selectedFile && !fileData && !(isPdfFile(selectedFile) && !textMessage && rawPass)) {
+        if (selectedFile && !fileData) {
             alert('Please wait for the attached file to finish loading, then try again.');
-            return;
-        }
-
-        // Native PDF encryption only when user provides password for standalone PDF without message
-        if (selectedFile && isPdfFile(selectedFile) && !textMessage && rawPass) {
-            const origHtml = btn.innerHTML;
-            btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-ring" style="width:16px;height:16px;margin:0;border-width:2px;display:inline-block;vertical-align:middle;margin-right:8px;"></span> Encrypting PDF…';
-            try {
-                const expSelect = document.getElementById('expiry');
-                const expHours = expSelect ? expSelect.value : 1;
-                await encryptPdfFile(selectedFile, rawPass, expHours);
-            } catch (err) {
-                alert(err.message || 'PDF encryption failed.');
-            } finally {
-                btn.disabled = false;
-                btn.innerHTML = origHtml;
-            }
             return;
         }
 

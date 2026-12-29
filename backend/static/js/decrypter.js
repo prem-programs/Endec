@@ -76,8 +76,20 @@ function _decodeHash(rawHash) {
     catch { return decodeURIComponent(rawHash);       }
 }
 
+// ── Atomic reveal helper (server deletes one-time secrets in the same tx) ─────
+async function _revealSecret(uid) {
+    const res = await fetch(`/api/secret/${uid}/reveal`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok || data.error || !data.emessage) {
+        const err = new Error(data.error || 'Secret unavailable.');
+        err.status = res.status;
+        throw err;
+    }
+    return data;
+}
+
 // ── State A: Password prompt ──────────────────────────────────────────────────
-function _initPasswordPrompt(uid, cipherText, burnAfterReading, expiresAt) {
+function _initPasswordPrompt(uid, burnAfterReading, expiresAt, initialCipherText = null) {
     _show('passwordPromptState');
 
     const expiryEl = document.getElementById('pwPromptExpiryText');
@@ -91,6 +103,7 @@ function _initPasswordPrompt(uid, cipherText, burnAfterReading, expiresAt) {
     const unlockBtn = document.getElementById('promptUnlockBtn');
     const errEl     = document.getElementById('unlockError');
 
+    let cachedCipherText = initialCipherText;
     if (input) input.focus();
 
     async function attemptUnlock() {
@@ -107,12 +120,24 @@ function _initPasswordPrompt(uid, cipherText, burnAfterReading, expiresAt) {
         unlockBtn.innerHTML = '<span class="spinner-ring" style="width:16px;height:16px;margin:0;border-width:2px;display:inline-block;vertical-align:middle;margin-right:8px;"></span> Decrypting…';
 
         try {
-            const decrypted = await decryptAESGCM(cipherText, pass);
-            if (burnAfterReading) await fetch(`/api/secret/${uid}/burn`, { method: 'POST' });
+            if (!cachedCipherText) {
+                const revealed = await _revealSecret(uid);
+                cachedCipherText = revealed.emessage;
+            }
+            const decrypted = await decryptAESGCM(cachedCipherText, pass);
             displayDecryptedMessage(decrypted);
             _showResult(uid, burnAfterReading, expiresAt);
-        } catch {
-            if (errEl) { errEl.style.display = 'flex'; errEl.textContent = 'Incorrect password. Please verify and try again.'; }
+        } catch (err) {
+            if (err?.status === 404 || err?.status === 410) {
+                _showUnavailable(err.status, err.message);
+                return;
+            }
+            if (errEl) {
+                errEl.style.display = 'flex';
+                errEl.textContent = burnAfterReading
+                    ? 'Incorrect password. This one-time secret is held in this tab only—do not refresh.'
+                    : 'Incorrect password. Please verify and try again.';
+            }
             input?.focus();
             input?.select();
         } finally {
@@ -126,7 +151,7 @@ function _initPasswordPrompt(uid, cipherText, burnAfterReading, expiresAt) {
 }
 
 // ── State B: Reveal button (burn + hash) ──────────────────────────────────────
-function _initRevealPrompt(uid, cipherText, rawHash, burnAfterReading, expiresAt) {
+function _initRevealPrompt(uid, rawHash, burnAfterReading, expiresAt) {
     _show('revealPromptState');
 
     const expiryEl = document.getElementById('revealExpiryText');
@@ -142,15 +167,21 @@ function _initRevealPrompt(uid, cipherText, rawHash, burnAfterReading, expiresAt
 
         const pass = _decodeHash(rawHash);
         try {
+            const revealed = await _revealSecret(uid);
+            const cipherText = revealed.emessage;
+
             let decrypted;
             try   { decrypted = await decryptAESGCM(cipherText, pass); }
             catch { decrypted = await decryptAESGCM(cipherText, decodeURIComponent(rawHash)); }
 
-            await fetch(`/api/secret/${uid}/burn`, { method: 'POST' });
             history.replaceState(null, null, location.pathname + location.search);
             displayDecryptedMessage(decrypted);
             _showResult(uid, true, expiresAt);
-        } catch {
+        } catch (err) {
+            if (err?.status === 404 || err?.status === 410) {
+                _showUnavailable(err.status, err.message);
+                return;
+            }
             alert('Failed to decrypt secret with URL key.');
             revealBtn.disabled = false;
             revealBtn.innerHTML = origHtml;
@@ -159,9 +190,13 @@ function _initRevealPrompt(uid, cipherText, rawHash, burnAfterReading, expiresAt
 }
 
 // ── State C: Auto-decrypt immediately ────────────────────────────────────────
-async function _autoDecrypt(uid, cipherText, rawHash, expiresAt) {
+async function _autoDecrypt(uid, rawHash, expiresAt) {
     const pass = _decodeHash(rawHash);
+    let cipherText = null;
     try {
+        const revealed = await _revealSecret(uid);
+        cipherText = revealed.emessage;
+
         let decrypted;
         try   { decrypted = await decryptAESGCM(cipherText, pass); }
         catch { decrypted = await decryptAESGCM(cipherText, decodeURIComponent(rawHash)); }
@@ -170,9 +205,13 @@ async function _autoDecrypt(uid, cipherText, rawHash, expiresAt) {
         displayDecryptedMessage(decrypted);
         _showResult(uid, false, expiresAt);
     } catch (e) {
+        if (e?.status === 404 || e?.status === 410) {
+            _showUnavailable(e.status, e.message);
+            return;
+        }
         console.error('Auto-decrypt failed:', e);
-        // Fall back to password prompt
-        _initPasswordPrompt(uid, cipherText, false, expiresAt);
+        // Fall back to password prompt with already-fetched ciphertext cached
+        _initPasswordPrompt(uid, false, expiresAt, cipherText);
     }
 }
 
@@ -205,27 +244,27 @@ async function initDecrypterPage() {
         const res  = await fetch(`/api/secret/${uid}`);
         const data = await res.json();
 
-        if (!res.ok || data.error || !data.emessage) {
+        if (!res.ok || data.error || !data.id) {
             _showUnavailable(res.status, data.error);
             return;
         }
 
-        const { emessage: cipherText, has_password, burn_after_reading, expires_at } = data;
-        const hasPassword     = Boolean(has_password);
+        const { has_password, burn_after_reading, expires_at } = data;
+        const hasPassword      = Boolean(has_password);
         const burnAfterReading = Boolean(burn_after_reading);
 
         const heroTitle = document.getElementById('decoderHeroTitle');
         if (heroTitle) heroTitle.innerHTML = 'Unlock your <span class="em">Secret</span>.';
 
         if (hasPassword || !rawHash) {
-            // A: need password
-            _initPasswordPrompt(uid, cipherText, burnAfterReading, expires_at);
+            // A: need password (ciphertext fetched & burned atomically on first unlock attempt)
+            _initPasswordPrompt(uid, burnAfterReading, expires_at);
         } else if (burnAfterReading) {
-            // B: one-click reveal to prevent bot burns
-            _initRevealPrompt(uid, cipherText, rawHash, burnAfterReading, expires_at);
+            // B: one-click reveal to prevent bot burns (server burns atomically on reveal)
+            _initRevealPrompt(uid, rawHash, burnAfterReading, expires_at);
         } else {
             // C: auto-decrypt
-            await _autoDecrypt(uid, cipherText, rawHash, expires_at);
+            await _autoDecrypt(uid, rawHash, expires_at);
         }
     } catch (err) {
         console.error('Error fetching secret:', err);

@@ -353,15 +353,12 @@ async function decodeStegImage() {
         const secret = data.secret;
 
         if (secret.has_password) {
-            _initPasswordPrompt(secret.id, secret.emessage, secret.burn_after_reading, secret.expires_at);
+            _initPasswordPrompt(secret.id, secret.burn_after_reading, secret.expires_at, secret.emessage);
         } else {
             if (!data.wm_key) {
                 throw new Error('Decryption key not found in image watermark.');
             }
             const plainText = await decryptAESGCM(secret.emessage, data.wm_key);
-            if (secret.burn_after_reading) {
-                await fetch(`/api/secret/${secret.id}/burn`, { method: 'POST' }).catch(() => {});
-            }
             displayDecryptedMessage(plainText);
             _showResult(secret.id, secret.burn_after_reading, secret.expires_at);
         }

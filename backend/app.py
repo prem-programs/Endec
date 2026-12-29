@@ -2,7 +2,6 @@ from flask import render_template, request, jsonify,send_file
 from backend.db import db, app, STORAGE_DIR
 from backend.models import Encryptedmessage,EncryptedFileRecord
 from datetime import datetime, timezone, timedelta
-from backend.pdf_endec import encrypt_pdf,decrypt_pdf
 from backend.stegano import encode_message, decode_message, decode_message_with_key
 import io
 import uuid
@@ -68,8 +67,10 @@ def add_header(response):
 
 @app.errorhandler(500)
 def handle_500(e):
-    import traceback
-    return f"<h3>500 Internal Server Error</h3><pre>{traceback.format_exc()}</pre>", 500
+    app.logger.exception("Unhandled 500 error: %s", e)
+    if request.path.startswith('/api/'):
+        return jsonify({"error": "Internal server error."}), 500
+    return "<h3>500 Internal Server Error</h3><p>Something went wrong. Please try again later.</p>", 500
 
 @app.route('/', methods=['GET', 'POST'])
 def index():
@@ -124,6 +125,66 @@ def secret():
         print(f"Error saving secret: {e}")
         return jsonify({"message": "Failed to store secret"}), 500
 
+def _remove_steg_image(uid):
+    img_path = os.path.join(STORAGE_DIR, f"encoded_{uid}.png")
+    if os.path.exists(img_path):
+        try:
+            os.remove(img_path)
+        except OSError:
+            app.logger.warning("Failed to remove steganography image for %s", uid)
+
+
+def _atomic_fetch_and_maybe_burn(uid):
+    """
+    Fetch an Encryptedmessage and, if burn_after_reading is True, delete it
+    atomically within the same DB transaction so concurrent callers cannot both
+    read a one-time secret.
+    Returns (payload_dict_or_None, status_code, error_message_or_None).
+    """
+    now = datetime.now(timezone.utc)
+    enc_message = db.session.get(Encryptedmessage, uid)
+
+    if not enc_message:
+        return None, 404, "Secret not found or has already been destroyed."
+
+    expires_at = _ensure_utc(enc_message.expires_at)
+    created_at = _ensure_utc(enc_message.created_at)
+
+    if expires_at and expires_at < now:
+        try:
+            db.session.query(Encryptedmessage).filter(Encryptedmessage.id == uid).delete(synchronize_session=False)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+        _remove_steg_image(uid)
+        return None, 410, "This secret has expired and is no longer available."
+
+    payload = {
+        "id": enc_message.id,
+        "emessage": enc_message.emessage,
+        "has_password": bool(enc_message.has_password),
+        "burn_after_reading": bool(enc_message.burn_after_reading),
+        "created_at": created_at.isoformat() if created_at else None,
+        "expires_at": expires_at.isoformat() if expires_at else None
+    }
+
+    if payload["burn_after_reading"]:
+        try:
+            deleted = db.session.query(Encryptedmessage).filter(
+                Encryptedmessage.id == uid
+            ).delete(synchronize_session=False)
+            db.session.commit()
+        except Exception as e:
+            db.session.rollback()
+            app.logger.exception("Failed to atomically burn secret %s: %s", uid, e)
+            return None, 500, "Internal server error."
+        if deleted != 1:
+            return None, 404, "Secret not found or has already been destroyed."
+        _remove_steg_image(uid)
+
+    return payload, 200, None
+
+
 @app.route('/api/secret/<string:uid>', methods=['GET'])
 def get_secret(uid):
     now = datetime.now(timezone.utc)
@@ -144,6 +205,7 @@ def get_secret(uid):
             db.session.commit()
         except Exception:
             db.session.rollback()
+        _remove_steg_image(uid)
         return jsonify({
             "error": "This secret has expired and is no longer available."
         }), 410
@@ -151,122 +213,43 @@ def get_secret(uid):
     # Purge other expired records
     purge_expired()
 
+    # Metadata only — ciphertext is released strictly via POST /api/secret/<uid>/reveal
     return jsonify({
         "id": enc_message.id,
-        "emessage": enc_message.emessage,
         "has_password": bool(enc_message.has_password),
         "burn_after_reading": bool(enc_message.burn_after_reading),
         "created_at": created_at.isoformat() if created_at else None,
         "expires_at": expires_at.isoformat() if expires_at else None
     })
 
+
+@app.route('/api/secret/<string:uid>/reveal', methods=['POST'])
+def reveal_secret(uid):
+    payload, status, err = _atomic_fetch_and_maybe_burn(uid)
+    if err:
+        return jsonify({"error": err}), status
+    purge_expired()
+    return jsonify(payload), 200
+
+
 @app.route('/api/secret/<string:uid>/burn', methods=['POST', 'DELETE'])
 @app.route('/api/del/<string:uid>', methods=['DELETE', 'POST'])
 def cleanup(uid):
-    msg_to_delete = db.session.get(Encryptedmessage, uid)
+    try:
+        deleted = db.session.query(Encryptedmessage).filter(
+            Encryptedmessage.id == uid
+        ).delete(synchronize_session=False)
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        app.logger.exception("Failed to burn secret %s: %s", uid, e)
+        return jsonify({"error": "Internal server error."}), 500
 
-    # Purge associated steganography image if present
-    img_path = os.path.join(STORAGE_DIR, f"encoded_{uid}.png")
-    if os.path.exists(img_path):
-        try:
-            os.remove(img_path)
-        except OSError:
-            pass
+    _remove_steg_image(uid)
 
-    if msg_to_delete:
-        try:
-            db.session.delete(msg_to_delete)
-            db.session.commit()
-            return jsonify({"message": "Secret burned successfully", "success": True}), 200
-        except Exception as e:
-            db.session.rollback()
-            return jsonify({"error": str(e)}), 500
+    if deleted:
+        return jsonify({"message": "Secret burned successfully", "success": True}), 200
     return jsonify({"message": "Not found or already burned", "success": False}), 404
-
-# User A uploads -> Server encrypts -> Saves UUID in Postgres -> Returns link
-@app.route('/api/upload-pdf', methods=['POST'])
-def upload_pdf():
-    purge_expired()
-    file = request.files.get("file")
-    password = request.form.get('password')
-    exp_hours = request.form.get('expiry', 1)
-
-    if not file or not password:
-        return jsonify({"error": "Both a PDF file and a password are required."}), 400
-
-    if not file.filename.lower().endswith('.pdf'):
-        return jsonify({"error": "Provide pdf file only."}), 400
-
-    now = datetime.now(timezone.utc)
-    try:
-        exp_hours_float = float(exp_hours)
-    except (TypeError, ValueError):
-        exp_hours_float = 1.0
-
-    expires_at = now + timedelta(hours=exp_hours_float)
-
-    try:
-        file_id = secrets.token_urlsafe(8)
-        dest_path = os.path.join(STORAGE_DIR, f"{file_id}.pdf")
-        encrypt_pdf(file, dest_path, password)
-
-        record = EncryptedFileRecord(
-            id=file_id,
-            original_filename=file.filename,
-            disk_path=dest_path,
-            created_at=now,
-            expires_at=expires_at
-        )
-        db.session.add(record)
-        db.session.commit()
-
-        # shareable dynamic url 
-        download_url = f"{request.host_url}api/download/{file_id}"
-
-        return jsonify({
-            "success": True,
-            "id": file_id,
-            "link": download_url
-        })
-
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({"error": f"Encryption Failed | {e}"}), 500
-
-@app.route("/api/download/<file_id>", methods=['GET'])
-def download_pdf(file_id):
-    record = db.session.get(EncryptedFileRecord, file_id)
-
-    if not record or not os.path.exists(record.disk_path):
-        return jsonify({"error": "This file has already been downloaded and destroyed, or it never existed."}), 404
-    
-    disk_path = record.disk_path
-    download_name = f"encrypted_{record.original_filename}"
-
-    try:
-        db.session.delete(record)
-        db.session.commit()
-    except Exception as e:
-        db.session.rollback()
-
-    # Stream the binary to the receiver
-    response = send_file(
-        disk_path,
-        as_attachment=True,
-        download_name=download_name,
-        mimetype="application/pdf"
-    )
-
-    # Delete physical file from disk as soon as the stream finishes
-    @response.call_on_close
-    def cleanup():
-        if os.path.exists(disk_path):
-            try:
-                os.remove(disk_path)
-            except OSError as err:
-                print(f"Error purging file: {err}")
-
-    return response
 
 # ── Steganography Endpoints ──────────────────────────────────────────────────
 # Encoding: Embed secret UID into image pixels & store encrypted message in DB
@@ -319,7 +302,8 @@ def ste_image():
         db.session.commit()
     except Exception as e:
         db.session.rollback()
-        return jsonify({"error": f"Failed to store secret: {e}"}), 500
+        app.logger.exception("Failed to store stego secret: %s", e)
+        return jsonify({"error": "Failed to store secret."}), 500
 
     uid = emsg.id
     output_image_path = os.path.join(STORAGE_DIR, f"encoded_{uid}.png")
@@ -409,39 +393,13 @@ def ste_message():
     except (ValueError, TypeError):
         return jsonify({"error": "No valid Endec secret UID found in this image."}), 400
 
-    enc_message = db.session.get(Encryptedmessage, uid)
-    if not enc_message:
-        return jsonify({"error": "Secret not found or has already been burned/expired."}), 404
-
-    now = datetime.now(timezone.utc)
-    expires_at = _ensure_utc(enc_message.expires_at)
-    created_at = _ensure_utc(enc_message.created_at)
-
-    if expires_at and expires_at < now:
-        try:
-            db.session.delete(enc_message)
-            db.session.commit()
-        except Exception:
-            db.session.rollback()
-        # Clean up image on disk
-        image_path = os.path.join(STORAGE_DIR, f"encoded_{uid}.png")
-        if os.path.exists(image_path):
-            try:
-                os.remove(image_path)
-            except OSError:
-                pass
-        return jsonify({"error": "This secret has expired and is no longer available."}), 410
+    payload, status, err = _atomic_fetch_and_maybe_burn(uid)
+    if err:
+        return jsonify({"error": err}), status
 
     return jsonify({
         "success": True,
         "uid": uid,
         "wm_key": wm_key,
-        "secret": {
-            "id": enc_message.id,
-            "emessage": enc_message.emessage,
-            "has_password": bool(enc_message.has_password),
-            "burn_after_reading": bool(enc_message.burn_after_reading),
-            "created_at": created_at.isoformat() if created_at else None,
-            "expires_at": expires_at.isoformat() if expires_at else None
-        }
+        "secret": payload
     }), 200
