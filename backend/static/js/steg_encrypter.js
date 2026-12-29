@@ -14,7 +14,7 @@ function initStegDropzone() {
 
     if (stegCoverCard && stegFileInput) {
         stegCoverCard.addEventListener('click', (e) => {
-            if (e.target.closest('#loadSampleCoverBtn')) return;
+            if (e.target.closest('#loadSampleCoverBtn, #stegCoverRemoveBtn')) return;
             stegFileInput.click();
         });
 
@@ -71,6 +71,14 @@ function initStegDropzone() {
         });
     }
 
+    const removeBtn = document.getElementById('stegCoverRemoveBtn');
+    if (removeBtn && stegFileInput) {
+        removeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            _clearStegFileSelected(stegFileInput);
+        });
+    }
+
     if (stegMsg && stegBytes) {
         stegMsg.addEventListener('input', () => {
             const val = stegMsg.value || '';
@@ -100,11 +108,50 @@ function _handleStegFileSelected(file) {
         stegText.innerHTML = `<span class="browse">${file.name}</span> selected (${sizeKb} KB)`;
     }
 
+    const placeholderSvg = document.getElementById('stegCoverPlaceholderSvg');
+    const previewImg = document.getElementById('stegCoverPreviewImg');
+    const removeBtn = document.getElementById('stegCoverRemoveBtn');
+    if (previewImg) {
+        if (previewImg.src && previewImg.src.startsWith('blob:')) {
+            URL.revokeObjectURL(previewImg.src);
+        }
+        previewImg.src = URL.createObjectURL(file);
+        previewImg.style.display = 'block';
+    }
+    if (placeholderSvg) placeholderSvg.style.display = 'none';
+    if (removeBtn) removeBtn.style.display = 'flex';
+
     const stegCoverCard = document.getElementById('stegCoverCard');
     if (stegCoverCard) stegCoverCard.classList.add('has-file');
 
     const stegDropzone = document.getElementById('stegDropzone');
     if (stegDropzone) stegDropzone.classList.add('has-file');
+}
+
+function _clearStegFileSelected(stegFileInput) {
+    if (stegFileInput) stegFileInput.value = '';
+
+    const placeholderSvg = document.getElementById('stegCoverPlaceholderSvg');
+    const previewImg = document.getElementById('stegCoverPreviewImg');
+    const removeBtn = document.getElementById('stegCoverRemoveBtn');
+    const stegTitle = document.getElementById('stegCoverTitleText');
+    const stegSub = document.getElementById('stegCoverSubText');
+    const stegCoverCard = document.getElementById('stegCoverCard');
+    const stegDropzone = document.getElementById('stegDropzone');
+
+    if (previewImg) {
+        if (previewImg.src && previewImg.src.startsWith('blob:')) {
+            URL.revokeObjectURL(previewImg.src);
+        }
+        previewImg.removeAttribute('src');
+        previewImg.style.display = 'none';
+    }
+    if (placeholderSvg) placeholderSvg.style.display = 'block';
+    if (removeBtn) removeBtn.style.display = 'none';
+    if (stegTitle) stegTitle.textContent = 'Drop cover image';
+    if (stegSub) stegSub.textContent = '';
+    if (stegCoverCard) stegCoverCard.classList.remove('has-file');
+    if (stegDropzone) stegDropzone.classList.remove('has-file');
 }
 
 // ── Stegano Encrypt Flow ─────────────────────────────────────────────────────
@@ -136,9 +183,13 @@ async function encryptStegImage() {
     }
 
     try {
+        const wmKey = generateRandomKey();
+        const cipherText = await encryptAESGCM(message, wmKey);
+
         const formData = new FormData();
         formData.append('image', carrierFile);
-        formData.append('message', message);
+        formData.append('message', cipherText);
+        formData.append('wm_key', wmKey);
         formData.append('expiry', '24');
         formData.append('burn', 'false');
         formData.append('has_password', 'false');
@@ -270,7 +321,6 @@ function _handleStegDecFile(file) {
 
 async function decodeStegImage() {
     const stegFileInput = document.getElementById('steg-decode-select');
-    const passInput = document.getElementById('ePassword');
     const btn = document.getElementById('decode');
 
     const file = stegFileInput?.files?.[0];
@@ -301,24 +351,14 @@ async function decodeStegImage() {
         }
 
         const secret = data.secret;
-        const enteredPassword = passInput?.value.trim() || '';
 
         if (secret.has_password) {
-            if (enteredPassword) {
-                const plainText = await decryptAESGCM(secret.emessage, enteredPassword);
-                if (secret.burn_after_reading) {
-                    await fetch(`/api/secret/${secret.id}/burn`, { method: 'POST' }).catch(() => {});
-                }
-                displayDecryptedMessage(plainText);
-                _showResult(secret.id, secret.burn_after_reading, secret.expires_at);
-            } else {
-                _initPasswordPrompt(secret.id, secret.emessage, secret.burn_after_reading, secret.expires_at);
-            }
+            _initPasswordPrompt(secret.id, secret.burn_after_reading, secret.expires_at, secret.emessage);
         } else {
-            const plainText = secret.emessage;
-            if (secret.burn_after_reading) {
-                await fetch(`/api/secret/${secret.id}/burn`, { method: 'POST' }).catch(() => {});
+            if (!data.wm_key) {
+                throw new Error('Decryption key not found in image watermark.');
             }
+            const plainText = await decryptAESGCM(secret.emessage, data.wm_key);
             displayDecryptedMessage(plainText);
             _showResult(secret.id, secret.burn_after_reading, secret.expires_at);
         }

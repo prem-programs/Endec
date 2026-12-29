@@ -123,11 +123,13 @@
                 <div class="steg-cover-card" id="stegCoverCard">
                     <div class="steg-cover-left">
                         <div class="steg-cover-icon">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <svg id="stegCoverPlaceholderSvg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                                 <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
                                 <circle cx="8.5" cy="8.5" r="1.5"/>
                                 <polyline points="21 15 16 10 5 21"/>
                             </svg>
+                            <img id="stegCoverPreviewImg" alt="Cover preview" style="display: none;">
+                            <button type="button" id="stegCoverRemoveBtn" class="steg-cover-remove-btn" title="Remove image" aria-label="Remove image" style="display: none;">&times;</button>
                         </div>
                         <div class="steg-cover-text">
                             <div class="steg-cover-title">
@@ -231,7 +233,6 @@
 
 <script src="{{ url_for('static', filename='js/crypto.js') }}?v=7"></script>
 <script src="{{ url_for('static', filename='js/ui.js') }}?v=7"></script>
-<script src="{{ url_for('static', filename='js/pdf_encrypter.js') }}?v=7"></script>
 <script src="{{ url_for('static', filename='js/steg_encrypter.js') }}?v=7"></script>
 <script src="{{ url_for('static', filename='js/encrypter.js') }}?v=7"></script>
 <script src="{{ url_for('static', filename='js/script.js') }}?v=7"></script>
