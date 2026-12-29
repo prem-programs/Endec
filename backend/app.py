@@ -3,7 +3,7 @@ from backend.db import db, app, STORAGE_DIR
 from backend.models import Encryptedmessage,EncryptedFileRecord
 from datetime import datetime, timezone, timedelta
 from backend.pdf_endec import encrypt_pdf,decrypt_pdf
-from backend.stegano import  encode_message,decode_message
+from backend.stegano import encode_message, decode_message, decode_message_with_key
 import io
 import uuid
 import secrets
@@ -283,6 +283,12 @@ def ste_image():
     if not s_message or not str(s_message).strip():
         return jsonify({"error": "Please provide a secret message to hide."}), 400
 
+    cipher_parts = str(s_message).strip().split(":")
+    if len(cipher_parts) != 3 or not all(cipher_parts):
+        return jsonify({"error": "Steganography payload must be encrypted client-side before upload."}), 400
+
+    wm_key = request.form.get("wm_key")
+
     if not s_img or not s_img.filename:
         return jsonify({"error": "Please provide a carrier image (PNG, JPG, etc.)."}), 400
 
@@ -319,7 +325,7 @@ def ste_image():
     output_image_path = os.path.join(STORAGE_DIR, f"encoded_{uid}.png")
 
     try:
-        encode_message(s_img, str(uid), output_image_path)
+        encode_message(s_img, str(uid), output_image_path, wm_key=wm_key)
     except Exception as e:
         # Roll back record if image encoding fails
         try:
@@ -394,7 +400,7 @@ def ste_message():
         return jsonify({"error": "Please provide an encoded image file to decode."}), 400
 
     try:
-        decoded_payload = decode_message(img)
+        decoded_payload, wm_key = decode_message_with_key(img)
     except Exception as e:
         return jsonify({"error": f"Failed to extract secret from image: {e}"}), 400
 
@@ -429,6 +435,7 @@ def ste_message():
     return jsonify({
         "success": True,
         "uid": uid,
+        "wm_key": wm_key,
         "secret": {
             "id": enc_message.id,
             "emessage": enc_message.emessage,

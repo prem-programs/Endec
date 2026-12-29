@@ -183,9 +183,13 @@ async function encryptStegImage() {
     }
 
     try {
+        const wmKey = generateRandomKey();
+        const cipherText = await encryptAESGCM(message, wmKey);
+
         const formData = new FormData();
         formData.append('image', carrierFile);
-        formData.append('message', message);
+        formData.append('message', cipherText);
+        formData.append('wm_key', wmKey);
         formData.append('expiry', '24');
         formData.append('burn', 'false');
         formData.append('has_password', 'false');
@@ -317,7 +321,6 @@ function _handleStegDecFile(file) {
 
 async function decodeStegImage() {
     const stegFileInput = document.getElementById('steg-decode-select');
-    const passInput = document.getElementById('ePassword');
     const btn = document.getElementById('decode');
 
     const file = stegFileInput?.files?.[0];
@@ -348,21 +351,14 @@ async function decodeStegImage() {
         }
 
         const secret = data.secret;
-        const enteredPassword = passInput?.value.trim() || '';
 
         if (secret.has_password) {
-            if (enteredPassword) {
-                const plainText = await decryptAESGCM(secret.emessage, enteredPassword);
-                if (secret.burn_after_reading) {
-                    await fetch(`/api/secret/${secret.id}/burn`, { method: 'POST' }).catch(() => {});
-                }
-                displayDecryptedMessage(plainText);
-                _showResult(secret.id, secret.burn_after_reading, secret.expires_at);
-            } else {
-                _initPasswordPrompt(secret.id, secret.emessage, secret.burn_after_reading, secret.expires_at);
-            }
+            _initPasswordPrompt(secret.id, secret.emessage, secret.burn_after_reading, secret.expires_at);
         } else {
-            const plainText = secret.emessage;
+            if (!data.wm_key) {
+                throw new Error('Decryption key not found in image watermark.');
+            }
+            const plainText = await decryptAESGCM(secret.emessage, data.wm_key);
             if (secret.burn_after_reading) {
                 await fetch(`/api/secret/${secret.id}/burn`, { method: 'POST' }).catch(() => {});
             }
