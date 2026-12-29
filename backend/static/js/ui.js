@@ -482,16 +482,14 @@ function _resetEncryptForm() {
     if (msg) msg.focus();
 }
 
-// ── Global modal dismiss (backdrop click & Escape) ────────────────────────────
+// ── Global modal dismiss (Escape when no sub-modal is open) ──────────────────
 function initModalDismiss() {
-    const modal = document.querySelector('.modal_content');
-    if (modal) {
-        modal.addEventListener('click', e => {
-            if (e.target === modal) _dismissModal();
-        });
-    }
     document.addEventListener('keydown', e => {
-        if (e.key === 'Escape') _dismissModal();
+        if (e.key === 'Escape') {
+            const pdfModal = document.getElementById('pdfViewerModal');
+            if (pdfModal && pdfModal.classList.contains('open')) return;
+            _dismissModal();
+        }
     });
 }
 
